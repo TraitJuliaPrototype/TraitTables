@@ -220,7 +220,7 @@ function numsummary(c::Column, name::String, n::Int, nmiss::Int, T::String)::Col
     lo, hi = Inf, -Inf
     for i in 1:n
         x = cell(c, i)
-        x isa Floatable || continue                    # (missing; the caller asked the first cell)
+        x isa Floatable || continue                    # (missing: the caller asked each cell)
         v = Float64(x)
         s += v
         lo = min(lo, v)
@@ -254,17 +254,20 @@ function summarize(c::Column, name::String)::ColSummary
     n == 0 && return ColSummary(name, "", 0, false, NaN, NaN, NaN, NaN, NaN, 0, 0)
     nmiss = 0
     first = 0
+    numeric = true                                     # each cell there is has a `Float64`: a mixed column is no column of numbers
     for i in 1:n
-        if cell(c, i) === missing
+        x = cell(c, i)
+        if x === missing
             nmiss += 1
-        elseif first == 0
-            first = i
+        else
+            first == 0 && (first = i)
+            numeric &= x isa Floatable
         end
     end
     first == 0 && return ColSummary(name, "Missing", n, false, NaN, NaN, NaN, NaN, NaN, 0, nmiss)
     x = cell(c, first)
     T = nmiss > 0 ? "Union{Missing, " * string(typeof(x)) * "}" : string(typeof(x))
-    return x isa Floatable ? numsummary(c, name, n, nmiss, T) : othersummary(c, name, n, nmiss, T)
+    return numeric ? numsummary(c, name, n, nmiss, T) : othersummary(c, name, n, nmiss, T)
 end
 
 "Every column's summary (one dispatch per column), each compiled for its column's type."

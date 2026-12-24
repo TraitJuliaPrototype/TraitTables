@@ -39,6 +39,10 @@ end
     @test d[2].numeric && d[2].min == 2.0 && d[2].nmissing == 2 && isnan(d[2].std)
     @test !d[3].numeric && d[3].ndistinct == 1 && d[3].nmissing == 1
     @test !d[4].numeric && d[4].eltype == "Missing" && d[4].nmissing == 3
+    # a column of cells of several kinds is no column of numbers, whatever its first cell is
+    d = describe(TraitTables.table("x" => Any[1.0, "two", 3.0], "y" => Any[1, 2.5, missing]))
+    @test !d[1].numeric && d[1].ndistinct == 3 && isnan(d[1].mean)
+    @test d[2].numeric && d[2].mean == 1.75 && d[2].nmissing == 1
     @test floats(m, "a"; skipmissing = true) == [1.0, 3.0]
     e = try; floats(m, "a"); nothing; catch e; e; end
     @test e isa ArgumentError && occursin("skipmissing", e.msg)          # the message names the fix
