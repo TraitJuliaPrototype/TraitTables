@@ -286,5 +286,8 @@ celltypetext(c::Column)::String = typetext(eltype(c))
 
 "A cell as text, for printing (a `String`: `string` of an InlineStrings cell is that cell's own type)."
 cellstring(c::Column, i::Int)::String = String(string(cell(c, i)))
+"What a printed table shows of a column: its cells' type, and its first `n` cells. A loop over columns hands each over as
+`compiled_for(c)`: a cell prints by its own type."
+celltexts(c::Column, n::Int)::Vector{String} = String[i == 0 ? celltypetext(c) : cellstring(c, i) for i in 0:n]
 
 end

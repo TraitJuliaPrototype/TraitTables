@@ -111,7 +111,7 @@ function _show(io::IO, schema::String, names::Vector{String}, cols::Vector{Colum
     println(io, nr, "×", nc, " Table", schema)
     nc == 0 && return nothing
     shown = min(nr, 8)
-    cells = [String[TableCore.celltypetext(cols[k])::String; [TableCore.cellstring(cols[k], i)::String for i in 1:shown]] for k in 1:nc]
+    cells = [TableCore.celltexts(compiled_for(cols[k]), shown) for k in 1:nc]
     w = [max(length(names[k]), maximum(length, cells[k]; init = 0)) for k in 1:nc]
     print(io, join((rpad(names[k], w[k]) for k in 1:nc), "  "))
     for i in 1:shown+1
