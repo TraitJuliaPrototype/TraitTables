@@ -45,7 +45,7 @@ of any type.
 Base.@constprop :aggressive @inline function Base.getproperty(t::Table{S}, name::Symbol) where {S}
     S === Any && return TableCore.column(t, String(name))
     k = Base.fieldindex(S, name, false)
-    k == 0 && TableCore.nocolumn(TableCore.namesof(t), String(name))
+    k == 0 && Schemas.nocolumn(S, name)
     return TableCore.columnsof(t)[k]::Vector{fieldtype(S, k)}
 end
 Base.@constprop :aggressive @inline Base.getindex(t::Table, name::Symbol) = getproperty(t, name)
@@ -57,7 +57,7 @@ Base.size(t::Table, d::Integer) = d <= 2 ? size(t)[d] : 1
 TableCore.select(t::Table, names::AbstractString...) = TableCore.select(t, Symbol.(names)...)
 
 "The table sorted by a column: `sortby(t, :hour)`."
-TableCore.sortby(t::Table, name::Symbol) = TableCore.sortby(t, String(name))
+Base.@constprop :aggressive TableCore.sortby(t::Table{S}, name::Symbol) where {S} = TableCore.sortby(t, String(Schemas.named(S, name)))
 
 # --- rows ---------------------------------------------------------------------------------------------
 

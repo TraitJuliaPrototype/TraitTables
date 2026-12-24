@@ -92,9 +92,9 @@ function pick(have::Vector{String}, cols::Vector{Column}, names::Vector{String})
 end
 "The columns `names`, in that order, as a table; the columns are shared, not copied."
 Base.@constprop :aggressive function select(t::Table{S}, names::Symbol...) where {S}
+    R = selected(S, names)                                   # a name that is no column is refused here, or by `pick`
     want = String[String(n) for n in names]
-    cols = pick(namesof(t), columnsof(t), want)              # a name that is no column is refused here
-    return Table{selected(S, names)}(want, cols)
+    return Table{R}(want, pick(namesof(t), columnsof(t), want))
 end
 
 # --- row selection: code per column type builds the new column -----------------------------------
@@ -158,8 +158,9 @@ The rows of `t` that have a cell in each of the columns named (in every column, 
 says so: a column of `Union{Missing, Float64}` is one of `Float64` in it.
 """
 Base.@constprop :aggressive function dropmissing(t::Table{S}, names::Symbol...) where {S}
+    R = present(S, names)
     which = isempty(names) ? collect(1:ncol(t)) : Int[colindex(t, String(n)) for n in names]
-    return Table{present(S, names)}(colnames(t), takecomplete(columnsof(t), which, nrow(t)))
+    return Table{R}(colnames(t), takecomplete(columnsof(t), which, nrow(t)))
 end
 
 "The permutation that sorts a column."

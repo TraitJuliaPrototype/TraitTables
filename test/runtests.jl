@@ -87,6 +87,16 @@ visits() = Table{Visit}(["group", "hour", "conc"],
     @test describe(t)[3].nmissing == 1 && sprint(show, describe(t)[2]) == "hour: 4 of Int64, mean 1.5, std 1.291, min 0.0, max 3.0"
 end
 
+@testset "TraitTables: a name that is no column is refused before the program runs" begin
+    says = "no column \"dose\"; the columns are group, hour, conc"
+    for f in (t -> length(t.dose), t -> length(t[:dose]), t -> length(select(t, :group, :dose)), t -> length(dropmissing(t, :dose)), t -> length(sortby(t, :dose)))
+        @test_throws says f(visits())
+        r = fully_typed(f, (Table{Visit},))
+        @test !isfullytyped(r) && occursin(says, sprint(show, MIME"text/plain"(), r))
+    end
+    @test isfullytyped(fully_typed(t -> sum(select(t, :group, :hour).hour) + length(sortby(t, :hour)) + length(dropmissing(t, :conc).conc), (Table{Visit},)))
+end
+
 @testset "TraitTables: the rules on a schema" begin
     t = visits()
     d = @inferred (t -> dropmissing(t, :conc))(t)
