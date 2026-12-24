@@ -10,7 +10,13 @@ A table shaped like a DataFrame, written with traits. A table holds named column
   - `Table{S}`: names and columns, `Vector{Column}`, each column kept as it was added, and the schema `S` in the type: a struct of one row's fields. `Table{Any}` states none. The loops do not see `S`.
   - The table's functions: `emptytable`, `ncol`, `nrow`, `colnames`, `colindex`, `column`, `addcolumn!`, `select`, `dropmissing`, `rows`, `head`, `sortby`, `floats`, `ColSummary`, `summarize`, `describe`, `cellstring`.
 - **`Schemas`** (`src/Schemas.jl`): the rules on a schema, plain functions from types to types that the compiler evaluates: what `select` and `dropmissing` make of it.
-- **`TraitTables`** (`src/TraitTables.jl`): the ordinary layer. `table("x" => v, …)`, `t.x`, `t[:x]`, `t["x"]`, rows (`t[i]`, `t[mask, :]`, iteration), `schema(t)`, `size`, printing, `summary_text`, `floats(t, name; skipmissing)`, `numericnames(t)`.
+- **`TraitTables`** (`src/TraitTables.jl`): the ordinary layer. `table("x" => v, …)`, `t.x`, `t[:x]`, `t["x"]`, rows (`t[i]`, `t[mask, :]`, iteration), `schema(t)` and `@schema Visit t` (`src/schema.jl`), `size`, printing, `summary_text`, `floats(t, name; skipmissing)`, `numericnames(t)`.
+
+**The schema of a table read to look at it.** At the prompt `@schema Visit t` defines the struct and shows it.
+- A field stated beside the table is as stated: `@schema Visit t hour::Union{Missing, Int}`.
+- `@schema Visit t1 t2` gives the schema that fits all the tables.
+- A program built from the session holds the struct, and does not read the files the tables came from.
+- In a file or a package the macro raises an error that shows the struct to write in its place. `schema(t, :Visit)` prints it too.
 
 **A table that states its schema** (`TraitCSV.read(path, Visit)` gives one):
 

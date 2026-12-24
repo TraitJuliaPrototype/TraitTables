@@ -8,7 +8,8 @@ from vectors, columns and rows by index, printing.
 
 A table may state its schema, a struct of one row's fields: `Table{Visit}`. Then `t.conc` has the type the
 struct says, `t[i]` and iteration give a `Visit`, and `dropmissing` and `select` give a table whose schema follows
-from `t`'s by a rule. `Table{Any}` states none. `schema(t)` prints the struct a table's columns ask for.
+from `t`'s by a rule. `Table{Any}` states none. At the prompt `@schema Visit t` defines the struct from a table read to
+look at it; `schema(t)` prints it.
 """
 module TraitTables
 using TraitWorld
@@ -17,7 +18,7 @@ include("Schemas.jl")
 include("TableCore.jl")
 using .TableCore
 export Table, Column, nrows, cell, ncol, nrow, colnames, column, addcolumn!, select, rows, head, sortby,
-       floats, ColSummary, describe, summary_text, numericnames, dropmissing, schema
+       floats, ColSummary, describe, summary_text, numericnames, dropmissing, schema, @schema
 
 "A table from `name => vector` pairs (the vectors are kept, not copied)."
 function table(pairs::Pair...)
@@ -120,41 +121,7 @@ function _show(io::IO, schema::String, names::Vector{String}, cols::Vector{Colum
     return nothing
 end
 
-"The schema a table's columns ask for, as the struct to paste: what `schema(t)` gives, and prints."
-struct Schema
-    name::String
-    names::Vector{String}
-    types::Vector{String}
-end
-"""
-    schema(t, name = :Row)
-
-The struct a table's columns ask for, to paste into the program:
-
-    julia> schema(TraitCSV.read("visit1.csv"), :Visit)
-    struct Visit
-        group::String
-        hour::Int
-        conc::Union{Missing, Float64}
-    end
-
-The types are those of the cells there are. Before the program reads other files, check each: where a cell may be
-missing in another file, write `Union{Missing, T}`.
-"""
-schema(t::Table, name::Union{Symbol,AbstractString} = :Row) =
-    Schema(String(name), TableCore.colnames(t), String[TableCore.celltypetext(c)::String for c in TableCore.columnsof(t)])
-const RESERVED = ("baremodule", "begin", "break", "catch", "const", "continue", "do", "else", "elseif", "end", "export", "finally",
-                  "for", "function", "global", "if", "import", "let", "local", "macro", "module", "quote", "return", "struct",
-                  "try", "using", "while")
-_fieldname(n::String) = Base.isidentifier(n) && !(n in RESERVED) ? n : string("var", repr(n))
-function Base.show(io::IO, ::MIME"text/plain", s::Schema)
-    println(io, "struct ", s.name)
-    for k in eachindex(s.names)
-        println(io, "    ", _fieldname(s.names[k]), "::", s.types[k])
-    end
-    print(io, "end")
-end
-Base.print(io::IO, s::Schema) = show(io, MIME"text/plain"(), s)
+include("schema.jl")
 
 "One line: the cells there are, and what they are."
 function Base.show(io::IO, s::ColSummary)
@@ -224,6 +191,7 @@ if Base.generating_output(true)
     s = TableCore.Table{@NamedTuple{a::Union{Missing,Float64}, b::Union{Missing,Int}, c::Union{Missing,String}}}(TableCore.colnames(m), TableCore.columnsof(m))
     sprint(show, MIME"text/plain"(), s)
     sprint(show, MIME"text/plain"(), schema(s))
+    sprint(show, MIME"text/plain"(), _fitting(:Row, Any[t, m], Pair{Symbol,Any}[])[1])
     sprint(show, MIME"text/plain"(), describe(s))
     d = dropmissing(s, :a, :b, :c)
     d[d.c .== "x", :]

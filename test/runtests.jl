@@ -108,3 +108,67 @@ end
     u = TraitTables.table("a" => Union{Missing, Int}[1, missing, 3], "b" => ["x", "y", "z"])
     @test dropmissing(u, :a).a == [1, 3] && u[u.b .== "y", :].b == ["y"] && u[1] == (a = 1, b = "x") && length(collect(u)) == 3
 end
+
+# The macro is the prompt's: what is written here is evaluated as an input there is
+prompt(m, code) = include_string(m, code, "REPL[1]")
+macro refusal(ex)
+    esc(:(try $ex; "nothing refused" catch e; e isa LoadError && (e = e.error); sprint(showerror, e) end))
+end
+@testset "TraitTables: a schema defined at the prompt" begin
+    m = Module(:Session)
+    Core.eval(m, :(using TraitTables))
+    set(n, t) = Core.eval(m, :($n = $t))
+    names = ["group", "hour", "conc"]
+    one = Table(names, Column[["low", "high"], [2, 1], Union{Missing, Float64}[0.5, missing]])
+    set(:t, one)
+    s = prompt(m, "@schema Visit t")
+    # the struct is the one `schema(t, :Visit)` prints
+    @test sprint(print, s) == sprint(print, schema(one, :Visit))
+    prompt(m, replace(sprint(print, s), "Visit" => "Pasted"))
+    @test fieldnames(m.Visit) == fieldnames(m.Pasted) == (:group, :hour, :conc) && fieldtypes(m.Visit) == fieldtypes(m.Pasted)
+    @test String(first(methods(m.Visit)).file) == "REPL[1]"
+    # stated, and defined again; the same once more is the same struct
+    prompt(m, "@schema Visit t hour::Union{Missing, Int}")
+    V = m.Visit
+    @test fieldtype(V, :hour) == Union{Missing, Int} && fieldtype(V, :group) == String
+    @test prompt(m, "@schema Visit t hour::Union{Missing, Int}; Visit") === V
+
+    # several tables: missing in one, a number of both kinds, text in one, a column of its own, no value
+    set(:u, Table(["hour", "conc", "group", "dose"], Column[[0.5], Union{Missing, Int}[missing], [3], [1.0]]))
+    set(:none, Table(names, Column[Int[], Int[], Int[]]))
+    s = prompt(m, "@schema Both t u none")
+    @test fieldnames(m.Both) == (:group, :hour, :conc) && fieldtypes(m.Both) == (String, Float64, Union{Missing, Float64})
+    @test endswith(sprint(print, s), "end\n# not in every table, left out: dose")
+
+    # a name that is no identifier, and one the parser writes in another way
+    set(:odd, Table(["conc (\u00b5g/L)", "end"], Column[[1.5], [1]]))
+    prompt(m, "@schema Odd odd")
+    @test fieldnames(m.Odd) == (Symbol("conc (\u03bcg/L)"), :end)
+    prompt(m, "@schema Odd odd var\"conc (\u00b5g/L)\"::Union{Missing, Float64}")
+    @test fieldtype(m.Odd, 1) == Union{Missing, Float64}
+
+    # each refusal names its case, and defines nothing
+    set(:gap, Table(["a", "b"], Column[[1], Union{Missing, Int}[missing]]))
+    @test contains(@refusal(prompt(m, "@schema S gap")), "no table here has a value in column b, so the file does not say its type. State it: `@schema S \u2026 b::T`")
+    @test contains(@refusal(prompt(m, "@schema S none")), "column group, hour, conc")
+    @test fieldtypes(prompt(m, "@schema G gap b::Union{Missing, Float64}; G")) == (Int, Union{Missing, Float64})
+    @test contains(@refusal(prompt(m, "@schema S t dose::Int")), "no column \"dose\"; the columns are group, hour, conc")
+    set(:twice, Table(["a", "a"], Column[[1], [2]])); set(:unnamed, Table(["a", ""], Column[[1], [2]]))
+    @test contains(@refusal(prompt(m, "@schema S twice")), "two columns are named \"a\"")
+    @test contains(@refusal(prompt(m, "@schema S unnamed")), "column 2 has no name")
+    @test contains(@refusal(prompt(m, "@schema S")), "none is given")
+    @test contains(@refusal(prompt(m, "@schema S 3")), "`3` is no table")
+    @test contains(@refusal(prompt(m, "@schema S t hour::3")), "states no type")
+    set(:dates, Table(["hour"], Column[[true]])); set(:hours, Table(["hour"], Column[['a']]))
+    @test contains(@refusal(prompt(m, "@schema S dates hours")), "column hour is Bool in one table and Char in another: state the field's type, `hour::T`")
+    @test !isdefined(m, :S)
+    @test contains(@refusal(prompt(m, "@schema t t")), "`t` is taken: it is a variable")
+    @test contains(@refusal(prompt(m, "@schema Table t")), "`Table` is taken: it is a type of TraitTables")
+    @test contains(@refusal(prompt(m, "@schema describe t")), "`describe` is taken: it is a function of TraitTables")
+    # in a file, and in a function
+    file = tempname(); write(file, "@schema InFile t")
+    @test contains(@refusal(Base.include(m, file)), "Write the struct in its place:\nstruct InFile\n    group::String") && !isdefined(m, :InFile)
+    @test_throws Exception prompt(m, "f(t) = @schema InFunction t")
+    # `schema(t)` says where a type is a guess
+    @test contains(sprint(print, schema(m.gap)), "b::Union{Missing, Int}    # no value in this table: a guess\n")
+end
