@@ -13,6 +13,7 @@ from `t`'s by a rule. `Table{Any}` states none. `schema(t)` prints the struct a 
 module TraitTables
 using TraitWorld
 
+include("Schemas.jl")
 include("TableCore.jl")
 using .TableCore
 export Table, Column, nrows, cell, ncol, nrow, colnames, column, addcolumn!, select, rows, head, sortby,
@@ -36,8 +37,9 @@ TableCore.Table(pairs::Pair...) = table(pairs...)
     t.conc
     t[:conc], t["conc"]
 
-The column of that name. Where the table states its schema, its type is known: a field `conc::Float64` is a
-`Vector{Float64}`.
+The column of that name. Where the table states its schema, the type of `t.conc` and `t[:conc]` is known: a field
+`conc::Float64` is a `Vector{Float64}`. A string is a name found when the program runs, so `t["conc"]` is a column
+of any type.
 """
 Base.@constprop :aggressive @inline function Base.getproperty(t::Table{S}, name::Symbol) where {S}
     S === Any && return TableCore.column(t, String(name))
@@ -46,9 +48,7 @@ Base.@constprop :aggressive @inline function Base.getproperty(t::Table{S}, name:
     return TableCore.columnsof(t)[k]::Vector{fieldtype(S, k)}
 end
 Base.@constprop :aggressive @inline Base.getindex(t::Table, name::Symbol) = getproperty(t, name)
-Base.@constprop :aggressive @inline Base.getindex(t::Table, name::AbstractString) = getproperty(t, _symbol(String(name)))
-# a string's symbol is one value for the whole process, so the compiler may make it where the string is written out
-Base.@assume_effects :foldable _symbol(name::String) = Symbol(name)
+Base.getindex(t::Table, name::AbstractString) = TableCore.column(t, String(name))      # a name of run time
 Base.propertynames(t::Table) = Tuple(Symbol.(TableCore.colnames(t)))
 Base.size(t::Table) = (TableCore.nrow(t), TableCore.ncol(t))
 Base.size(t::Table, d::Integer) = d <= 2 ? size(t)[d] : 1

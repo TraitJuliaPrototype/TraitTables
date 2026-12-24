@@ -64,3 +64,47 @@ compiled_at(f, T) = any(mi -> mi !== nothing && isdefined(mi, :cache) && mi.spec
     # the results are the plain call's: a `Vector{Float64}` column stays one
     @test sortby(t, "f")["x"] isa Vector{Float64} && TC.take(compiled_for([1.5, 2.5]), [2]) isa Vector{Float64}
 end
+
+# a table that states its schema: a struct of one row's fields
+struct Visit
+    group::String
+    hour::Int
+    conc::Union{Missing, Float64}
+end
+visits() = Table{Visit}(["group", "hour", "conc"],
+                        Column[["low", "high", "low", "mid"], [2, 1, 0, 3], Union{Missing, Float64}[0.5, missing, 1.5, 2.5]])
+
+@testset "TraitTables: a schema types the columns and the rows" begin
+    t = visits()
+    @test (@inferred (t -> t.conc)(t)) isa Vector{Union{Missing, Float64}}
+    @test (@inferred (t -> t[:hour])(t)) === t.hour && t["hour"] === t.hour
+    @test (@inferred t[1]) === Visit("low", 2, 0.5) && t[end].group == "mid"
+    @test eltype(t) === Visit && length(t) == 4 && [v.hour for v in t] == [2, 1, 0, 3] && first(t) === t[1]
+    @test (@inferred (t -> sum(v.hour for v in t))(t)) == 6
+    @test_throws "no column" t.dose
+    @test sprint(print, schema(t, :Visit)) == "struct Visit\n    group::String\n    hour::Int\n    conc::Union{Missing, Float64}\nend"
+    @test startswith(sprint(show, MIME"text/plain"(), t), "4×3 Table{Visit}\n")
+    @test describe(t)[3].nmissing == 1 && sprint(show, describe(t)[2]) == "hour: 4 of Int64, mean 1.5, std 1.291, min 0.0, max 3.0"
+end
+
+@testset "TraitTables: the rules on a schema" begin
+    t = visits()
+    d = @inferred (t -> dropmissing(t, :conc))(t)
+    @test (@inferred (d -> d.conc)(d)) == [0.5, 1.5, 2.5] && d.conc isa Vector{Float64} && d.group == ["low", "low", "mid"]
+    @test eltype(d) === @NamedTuple{group::String, hour::Int, conc::Float64}
+    @test length(t) == 4 && ismissing(t.conc[2])                    # `t` is as it was
+    @test dropmissing(t).conc isa Vector{Float64} && dropmissing(t, :hour).conc isa Vector{Union{Missing, Float64}}
+    @test_throws "no column" dropmissing(t, :dose)
+    s = @inferred (t -> select(t, :conc, :hour))(t)
+    @test colnames(s) == ["conc", "hour"] && s.hour === t.hour
+    # rows: a mask, row numbers, sorted; the schema stays
+    low = @inferred (t -> t[t.group .== "low", :])(t)
+    @test low isa Table{Visit} && low.hour == [2, 0] && t[t.hour .> 0].hour == [2, 1, 3] && t[[4, 1], :].hour == [3, 2]
+    @test t[2:3, :].hour == [1, 0] && sortby(t, :hour) isa Table{Visit} && sortby(t, :hour).hour == [0, 1, 2, 3]
+    @test_throws DimensionMismatch t[[true, false], :]
+    @test_throws "missing" t[t.conc .> 1, :]
+    @test t[coalesce.(t.conc .> 1, false), :].hour == [0, 3]
+    # a table without a schema has the same operations; its types are found when it runs
+    u = TraitTables.table("a" => Union{Missing, Int}[1, missing, 3], "b" => ["x", "y", "z"])
+    @test dropmissing(u, :a).a == [1, 3] && u[u.b .== "y", :].b == ["y"] && u[1] == (a = 1, b = "x") && length(collect(u)) == 3
+end
