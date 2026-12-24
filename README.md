@@ -7,13 +7,27 @@ A table shaped like a DataFrame, written with traits. A table holds named column
 - **`TableCore`** (`src/TableCore.jl`): the trait module (`@trait_module`).
   - `@trait Column{T}`: `nrows(c)::Int`, `cell(c, i)::T`, with `T = eltype(Self)`.
   - Members: every `Vector`, by the family `@implement Column{T} Vector{T} where {T}`. A user's column type joins by its own membership (the tests' `Fill`); a reader's columns join through a subtrait (TraitCSV's `CSVColumn <: Column`).
-  - `Table`: names and columns, `Vector{Column}`, each column kept as it was added.
-  - The table's functions: `emptytable`, `ncol`, `nrow`, `colnames`, `colindex`, `column`, `addcolumn!`, `select`, `rows`, `head`, `sortby`, `floats`, `ColSummary`, `summarize`, `describe`, `cellstring`.
-- **`TraitTables`** (`src/TraitTables.jl`): the ordinary layer. `table("x" => v, …)`, `t["x"]`, `size`, printing, `summary_text`, `floats(t, name; skipmissing)`, `numericnames(t)`.
+  - `Table{S}`: names and columns, `Vector{Column}`, each column kept as it was added, and the schema `S` in the type: a struct of one row's fields. `Table{Any}` states none. The loops do not see `S`.
+  - The table's functions: `emptytable`, `ncol`, `nrow`, `colnames`, `colindex`, `column`, `addcolumn!`, `select`, `dropmissing`, `rows`, `head`, `sortby`, `floats`, `ColSummary`, `summarize`, `describe`, `cellstring`.
+- **`Schemas`** (`src/Schemas.jl`): the rules on a schema, plain functions from types to types that the compiler evaluates: what `select` and `dropmissing` make of it.
+- **`TraitTables`** (`src/TraitTables.jl`): the ordinary layer. `table("x" => v, …)`, `t.x`, `t[:x]`, `t["x"]`, rows (`t[i]`, `t[mask, :]`, iteration), `schema(t)`, `size`, printing, `summary_text`, `floats(t, name; skipmissing)`, `numericnames(t)`.
+
+**A table that states its schema** (`TraitCSV.read(path, Visit)` gives one):
+
+| Written | Its type |
+|---|---|
+| `t.conc`, `t[:conc]` | the field's: `Vector{Union{Missing, Float64}}` |
+| `t["conc"]` | not known: a string is a name found when the program runs |
+| `t[i]`, `for row in t` | `Visit` |
+| `t[t.group .== "low", :]`, `sortby(t, :hour)` | `Table{Visit}` |
+| `dropmissing(t, :conc)`, `dropmissing(t)` | the schema with `conc::Float64`, as a `NamedTuple` |
+| `select(t, :conc, :hour)` | the schema of these two fields |
+
+A table with a schema takes no new column (`addcolumn!`): its type says which it has.
 
 **Missing cells.** A column of `Union{Missing, T}` cells is a member like any `Vector`. Summaries count missing cells and leave them out. `floats(t, name)` refuses a missing cell with a message that names the fix (`skipmissing = true`).
 
-**The baseline without traits** is `../TraitReport/PlainTables`, with the same features.
+**The baseline without traits** is `../TraitReport/PlainTables`, with the same features but the schema.
 
 ## How it uses the design
 
