@@ -46,35 +46,35 @@ struct Table{S}
 end
 Table(names::Vector{String}, cols::Vector{Column}) = Table{Any}(names, cols)
 
-emptytable() = Table(String[], Column[])
+emptytable()::Table{Any} = Table(String[], Column[])
 "The table's columns, as they are stored. (`t.conc` is the column `conc`, so the fields are read here.)"
-Base.@nospecializeinfer columnsof(@nospecialize(t::Table)) = getfield(t, :cols)::Vector{Column}
-Base.@nospecializeinfer namesof(@nospecialize(t::Table)) = getfield(t, :names)::Vector{String}
-Base.@nospecializeinfer ncol(@nospecialize(t::Table)) = length(columnsof(t))
-Base.@nospecializeinfer function nrow(@nospecialize(t::Table))
+Base.@nospecializeinfer columnsof(@nospecialize(t::Table))::Vector{Column} = getfield(t, :cols)
+Base.@nospecializeinfer namesof(@nospecialize(t::Table))::Vector{String} = getfield(t, :names)
+Base.@nospecializeinfer ncol(@nospecialize(t::Table))::Int = length(columnsof(t))
+Base.@nospecializeinfer function nrow(@nospecialize(t::Table))::Int
     cols = columnsof(t)
     return isempty(cols) ? 0 : nrows(cols[1])               # one dispatch, on the first column
 end
-Base.@nospecializeinfer colnames(@nospecialize(t::Table)) = copy(namesof(t))
+Base.@nospecializeinfer colnames(@nospecialize(t::Table))::Vector{String} = copy(namesof(t))
 """
 Whether a column's name in a file and a name in a program are one. Julia's parser writes some characters of a name
 another way (the micro sign `µ` as the letter `μ`, an accent as one character), in `var"conc (µg/L)"` too, so a
 name that differs only so is the column's.
 """
-samename(column::String, name::String) = column == name || asparsed(column) == asparsed(name)
-asparsed(s::String) = Base.Unicode.normalize(map(c -> Char(get(Base.Unicode._julia_charmap, UInt32(c), UInt32(c))), s), :NFC)
+samename(column::String, name::String)::Bool = column == name || asparsed(column) == asparsed(name)
+asparsed(s::String)::String = Base.Unicode.normalize(map(c -> Char(get(Base.Unicode._julia_charmap, UInt32(c), UInt32(c))), s), :NFC)
 
 nocolumn(names::Vector{String}, name::String) = throw(ArgumentError("no column \"$name\"; the columns are $(join(names, ", "))"))
-function colindex(names::Vector{String}, name::String)
+function colindex(names::Vector{String}, name::String)::Int
     k = findfirst(==(name), names)
     k === nothing && (k = findfirst(n -> samename(n, name), names))
     return k === nothing ? nocolumn(names, name) : k
 end
-Base.@nospecializeinfer colindex(@nospecialize(t::Table), name::String) = colindex(namesof(t), name)
-Base.@nospecializeinfer column(@nospecialize(t::Table), name::String) = columnsof(t)[colindex(t, name)]
+Base.@nospecializeinfer colindex(@nospecialize(t::Table), name::String)::Int = colindex(namesof(t), name)
+Base.@nospecializeinfer column(@nospecialize(t::Table), name::String)::Column = columnsof(t)[colindex(t, name)]
 
 "Add column `c`, of any member type, under `name`. The column is kept as it is, not copied. The table states no schema."
-function addcolumn!(t::Table{Any}, name::String, c::Column)
+function addcolumn!(t::Table{Any}, name::String, c::Column)::Table{Any}
     names, cols = namesof(t), columnsof(t)
     name in names && throw(ArgumentError("a column \"$name\" exists already"))
     isempty(cols) || nrows(c) == nrow(t) ||
@@ -87,7 +87,7 @@ end
 # --- a selection ------------------------------------------------------------------------------------
 
 "The columns `names`, in that order; the columns are shared, not copied."
-function pick(have::Vector{String}, cols::Vector{Column}, names::Vector{String})
+function pick(have::Vector{String}, cols::Vector{Column}, names::Vector{String})::Vector{Column}
     return Column[cols[colindex(have, n)] for n in names]
 end
 "The columns `names`, in that order, as a table; the columns are shared, not copied."
@@ -109,7 +109,7 @@ function take(c::Column, idx::Vector{Int})
 end
 
 "The rows `idx` of every column, in that order, as new columns."
-function takerows(cols::Vector{Column}, idx::Vector{Int})
+function takerows(cols::Vector{Column}, idx::Vector{Int})::Vector{Column}
     out = Column[]
     for c in cols
         push!(out, take(compiled_for(c), idx))           # the column's own code: the wrapper
@@ -117,8 +117,8 @@ function takerows(cols::Vector{Column}, idx::Vector{Int})
     return out
 end
 "The rows `idx`, in that order, as a new table of the same schema."
-rows(t::Table{S}, idx::Vector{Int}) where {S} = Table{S}(colnames(t), takerows(columnsof(t), idx))
-head(t::Table, n::Int) = rows(t, collect(1:min(n, nrow(t))))
+(rows(t::Table{S}, idx::Vector{Int})::Table{S}) where {S} = Table{S}(colnames(t), takerows(columnsof(t), idx))
+(head(t::Table{S}, n::Int)::Table{S}) where {S} = rows(t, collect(1:min(n, nrow(t))))
 
 "Cells `idx` of a column, none of them missing, as a new column whose cell type says so."
 function takepresent(c::Column, idx::Vector{Int})
@@ -130,14 +130,14 @@ function takepresent(c::Column, idx::Vector{Int})
     return v
 end
 "Clears `keep` where the column's cell is missing."
-function markmissing!(keep::Vector{Bool}, c::Column)
+function markmissing!(keep::Vector{Bool}, c::Column)::Nothing
     for i in eachindex(keep)
         cell(c, i) === missing && (keep[i] = false)
     end
     return nothing
 end
 "The columns without the rows where one of the columns `which` has a missing cell; those columns' new types say so."
-function takecomplete(cols::Vector{Column}, which::Vector{Int}, n::Int)
+function takecomplete(cols::Vector{Column}, which::Vector{Int}, n::Int)::Vector{Column}
     keep = fill(true, n)
     for k in which
         markmissing!(keep, compiled_for(cols[k]))
@@ -171,7 +171,7 @@ function sortperm_col(c::Column)
     return sortperm(v)
 end
 "The table sorted by column `name`."
-sortby(t::Table, name::String) = rows(t, sortperm_col(compiled_for(column(t, name)))::Vector{Int})
+(sortby(t::Table{S}, name::String)::Table{S}) where {S} = rows(t, sortperm_col(compiled_for(column(t, name)))::Vector{Int})
 
 # --- numbers and summaries ------------------------------------------------------------------------
 
@@ -179,7 +179,7 @@ sortby(t::Table, name::String) = rows(t, sortperm_col(compiled_for(column(t, nam
 A column of numbers as `Float64`s, for plotting and statistics. A missing cell is an error, or
 left out when `skip` is true.
 """
-function floats(c::Column, skip::Bool)
+function floats(c::Column, skip::Bool)::Vector{Float64}
     n = nrows(c)
     v = Float64[]
     sizehint!(v, n)
@@ -193,7 +193,7 @@ function floats(c::Column, skip::Bool)
     end
     return v
 end
-floats(c::Column) = floats(c, false)
+floats(c::Column)::Vector{Float64} = floats(c, false)
 
 """
 A column's summary: for numbers, mean, sample standard deviation, min, max and sum; otherwise the
@@ -213,7 +213,7 @@ struct ColSummary
     nmissing::Int
 end
 
-function numsummary(c::Column, name::String, n::Int, nmiss::Int, T::String)
+function numsummary(c::Column, name::String, n::Int, nmiss::Int, T::String)::ColSummary
     s = 0.0
     lo, hi = Inf, -Inf
     for i in 1:n
@@ -234,7 +234,7 @@ function numsummary(c::Column, name::String, n::Int, nmiss::Int, T::String)
     end
     return ColSummary(name, T, n, true, m, k > 1 ? sqrt(q / (k - 1)) : NaN, lo, hi, s, 0, nmiss)
 end
-function othersummary(c::Column{E}, name::String, n::Int, nmiss::Int, T::String) where {E}
+function othersummary(c::Column{E}, name::String, n::Int, nmiss::Int, T::String)::ColSummary where {E}
     seen = Set{E}()                    # typed by the column's cells: nothing here is known only at run time
     for i in 1:n
         x = cell(c, i)
@@ -247,7 +247,7 @@ end
 A column's summary, compiled per column type (`describe` hands it the wrapper). The cell type is named from
 the cells: the first cell's type, as `Union{Missing, …}` when some cells are missing.
 """
-function summarize(c::Column, name::String)
+function summarize(c::Column, name::String)::ColSummary
     n = nrows(c)
     n == 0 && return ColSummary(name, "", 0, false, NaN, NaN, NaN, NaN, NaN, 0, 0)
     nmiss = 0
@@ -266,24 +266,24 @@ function summarize(c::Column, name::String)
 end
 
 "Every column's summary (one dispatch per column), each compiled for its column's type."
-Base.@nospecializeinfer function describe(@nospecialize(t::Table))
+Base.@nospecializeinfer function describe(@nospecialize(t::Table))::Vector{ColSummary}
     names, cols = namesof(t), columnsof(t)
     out = ColSummary[]
     for k in eachindex(cols)
-        push!(out, summarize(compiled_for(cols[k]), names[k])::ColSummary)
+        push!(out, summarize(compiled_for(cols[k]), names[k]))
     end
     return out
 end
 
 "A type as a program writes it: `Int` for `Int64`."
-typetext(@nospecialize(T::Type)) =
+typetext(@nospecialize(T::Type))::String =
     T === Int ? "Int" : T === Missing ? "Missing" :
     Missing <: T && T isa Union ? string("Union{Missing, ", typetext(Base.nonmissingtype(T)), "}") :
     T isa DataType && isempty(T.parameters) ? String(nameof(T)) : string(T)
 "A column's cell type, as a program writes it."
-celltypetext(c::Column) = typetext(eltype(c))
+celltypetext(c::Column)::String = typetext(eltype(c))
 
 "A cell as text, for printing (a `String`: `string` of an InlineStrings cell is that cell's own type)."
-cellstring(c::Column, i::Int) = String(string(cell(c, i)))
+cellstring(c::Column, i::Int)::String = String(string(cell(c, i)))
 
 end
