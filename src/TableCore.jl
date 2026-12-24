@@ -190,6 +190,7 @@ function floats(c::Column, skip::Bool)::Vector{Float64}
             skip && continue
             throw(ArgumentError("cell $i is missing: pass skipmissing = true to leave missing cells out"))
         end
+        x isa Floatable || throw(ArgumentError("cell $i is no number with a Float64"))
         push!(v, Float64(x))
     end
     return v
@@ -219,7 +220,7 @@ function numsummary(c::Column, name::String, n::Int, nmiss::Int, T::String)::Col
     lo, hi = Inf, -Inf
     for i in 1:n
         x = cell(c, i)
-        x === missing && continue
+        x isa Floatable || continue                    # (missing; the caller asked the first cell)
         v = Float64(x)
         s += v
         lo = min(lo, v)
@@ -230,7 +231,7 @@ function numsummary(c::Column, name::String, n::Int, nmiss::Int, T::String)::Col
     q = 0.0
     for i in 1:n
         x = cell(c, i)
-        x === missing && continue
+        x isa Floatable || continue
         q += (Float64(x) - m)^2
     end
     return ColSummary(name, T, n, true, m, k > 1 ? sqrt(q / (k - 1)) : NaN, lo, hi, s, 0, nmiss)
@@ -263,7 +264,7 @@ function summarize(c::Column, name::String)::ColSummary
     first == 0 && return ColSummary(name, "Missing", n, false, NaN, NaN, NaN, NaN, NaN, 0, nmiss)
     x = cell(c, first)
     T = nmiss > 0 ? "Union{Missing, " * string(typeof(x)) * "}" : string(typeof(x))
-    return x isa Real ? numsummary(c, name, n, nmiss, T) : othersummary(c, name, n, nmiss, T)
+    return x isa Floatable ? numsummary(c, name, n, nmiss, T) : othersummary(c, name, n, nmiss, T)
 end
 
 "Every column's summary (one dispatch per column), each compiled for its column's type."
