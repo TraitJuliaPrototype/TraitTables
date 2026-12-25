@@ -4,11 +4,12 @@ A table shaped like a DataFrame, written with traits. A table holds named column
 
 ## The package
 
-- **`TableCore`** (`src/TableCore.jl`): the trait module (`@trait_module`).
+- **`TableCore`** (`src/TableCore.jl`): the trait module, fully typed (`@enforce_fully_typed @trait_module check = bounds`).
   - `@trait Column{T}`: `nrows(c)::Int`, `cell(c, i)::T`, with `T = eltype(Self)`.
   - Members: every `Vector`, by the family `@implement Column{T} Vector{T} where {T}`. A user's column type joins by its own membership (the tests' `Fill`); a reader's columns join through a subtrait (TraitCSV's `CSVColumn <: Column`).
   - `Table{S}`: names and columns, `Vector{Column}`, each column kept as it was added, and the schema `S` in the type: a struct of one row's fields. `Table{Any}` states none. The loops do not see `S`.
-  - The table's functions: `emptytable`, `ncol`, `nrow`, `colnames`, `colindex`, `column`, `addcolumn!`, `select`, `dropmissing`, `rows`, `head`, `sortby`, `floats`, `ColSummary`, `summarize`, `describe`, `cellstring`.
+  - The table's functions: `emptytable`, `ncol`, `nrow`, `colnames`, `colindex`, `column`, `addcolumn!`, `rows`, `head`, `sortby`, `floats`, `ColSummary`, `summarize`, `describe`, `cellstring`.
+  - `select` and `dropmissing` are beside it, in `src/TraitTables.jl`: the schema of their result is computed, which a signature cannot say.
 - **`Schemas`** (`src/Schemas.jl`): the rules on a schema, plain functions from types to types that the compiler evaluates: what `select` and `dropmissing` make of it.
 - **`TraitTables`** (`src/TraitTables.jl`): the ordinary layer. `table("x" => v, …)`, `t.x`, `t[:x]`, `t["x"]`, rows (`t[i]`, `t[mask, :]`, iteration), `schema(t)` and `@schema Visit t` (`src/schema.jl`), `size`, printing, `summary_text`, `floats(t, name; skipmissing)`, `numericnames(t)`.
 
