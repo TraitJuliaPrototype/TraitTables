@@ -115,7 +115,7 @@ end
 (head(t::Table{S}, n::Int)::Table{S}) where {S} = rows(t, collect(1:min(n, nrow(t))))
 
 "Cells `idx` of a column, none of them missing, as a new column whose cell type says so."
-takepresent(c::Column, idx::Vector{Int}) = collect(skipmissing(take(c, idx)))
+takepresent(c::Column, idx::Vector{Int}) = (v = take(c, idx); convert(Vector{Base.nonmissingtype(eltype(v))}, v))
 "Clears `keep` where the column's cell is missing."
 function markmissing!(keep::Vector{Bool}, c::Column)::Nothing
     for i in eachindex(keep)
