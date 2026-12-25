@@ -255,10 +255,12 @@ Base.@nospecializeinfer function describe(@nospecialize(t::Table))::Vector{ColSu
 end
 
 "A type as a program writes it: `Int` for `Int64`."
-typetext(@nospecialize(T::Type))::String =
-    Missing <: T && T isa Union ? string("Union{Missing, ", plaintypetext(Base.nonmissingtype(T)), "}") : plaintypetext(T)
-plaintypetext(@nospecialize(T))::String =
-    T === Int ? "Int" : T isa DataType && isempty(T.parameters) ? String(nameof(T)) : String(string(T))
+function typetext(@nospecialize(T::Type))::String
+    gaps = T isa Union && Missing <: T
+    S = gaps ? Base.nonmissingtype(T) : T
+    text = S === Int ? "Int" : S isa DataType && isempty(S.parameters) ? String(nameof(S)) : String(string(S))
+    return gaps ? string("Union{Missing, ", text, "}") : text
+end
 "A column's cell type, as a program writes it."
 celltypetext(c::Column)::String = typetext(eltype(c))
 
