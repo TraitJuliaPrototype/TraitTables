@@ -14,10 +14,10 @@
 # `Vector{AbstractVector}`.
 module TableCore
 using TraitWorld
-using ..Schemas: selected, present
-@trait_module
+@enforce_fully_typed @trait_module check = bounds
 export Column, nrows, cell, Table, emptytable, ncol, nrow, colnames, colindex, column, addcolumn!, columnsof,
-       select, rows, head, sortby, floats, ColSummary, summarize, describe, cellstring, celltypetext, typetext, samename, dropmissing
+       rows, head, sortby, floats, ColSummary, summarize, describe, cellstring, celltypetext, typetext, samename
+public pick, takecomplete              # the columns of a selection and of a filter: their tables are made where the schema is known (TraitTables)
 
 # --- the trait --------------------------------------------------------------------------------
 
@@ -90,12 +90,6 @@ end
 function pick(have::Vector{String}, cols::Vector{Column}, names::Vector{String})::Vector{Column}
     return Column[cols[colindex(have, n)] for n in names]
 end
-"The columns `names`, in that order, as a table; the columns are shared, not copied."
-Base.@constprop :aggressive function select(t::Table{S}, names::Symbol...) where {S}
-    R = selected(S, names)                                   # a name that is no column is refused here, or by `pick`
-    want = String[String(n) for n in names]
-    return Table{R}(want, pick(namesof(t), columnsof(t), want))
-end
 
 # --- row selection: code per column type builds the new column -----------------------------------
 
@@ -121,14 +115,7 @@ end
 (head(t::Table{S}, n::Int)::Table{S}) where {S} = rows(t, collect(1:min(n, nrow(t))))
 
 "Cells `idx` of a column, none of them missing, as a new column whose cell type says so."
-function takepresent(c::Column, idx::Vector{Int})
-    T = Base.nonmissingtype(eltype(c))
-    v = Vector{T}(undef, length(idx))
-    for k in eachindex(idx)
-        v[k] = cell(c, idx[k])::T
-    end
-    return v
-end
+takepresent(c::Column, idx::Vector{Int}) = collect(skipmissing(take(c, idx)))
 "Clears `keep` where the column's cell is missing."
 function markmissing!(keep::Vector{Bool}, c::Column)::Nothing
     for i in eachindex(keep)
@@ -150,19 +137,6 @@ function takecomplete(cols::Vector{Column}, which::Vector{Int}, n::Int)::Vector{
     end
     return out
 end
-"""
-    dropmissing(t, :conc, …)
-    dropmissing(t)
-
-The rows of `t` that have a cell in each of the columns named (in every column, without names). The result's type
-says so: a column of `Union{Missing, Float64}` is one of `Float64` in it.
-"""
-Base.@constprop :aggressive function dropmissing(t::Table{S}, names::Symbol...) where {S}
-    R = present(S, names)
-    which = isempty(names) ? collect(1:ncol(t)) : Int[colindex(t, String(n)) for n in names]
-    return Table{R}(colnames(t), takecomplete(columnsof(t), which, nrow(t)))
-end
-
 "The permutation that sorts a column."
 function sortperm_col(c::Column)
     v = Vector{eltype(c)}(undef, nrows(c))
@@ -282,9 +256,9 @@ end
 
 "A type as a program writes it: `Int` for `Int64`."
 typetext(@nospecialize(T::Type))::String =
-    T === Int ? "Int" : T === Missing ? "Missing" :
-    Missing <: T && T isa Union ? string("Union{Missing, ", typetext(Base.nonmissingtype(T)), "}") :
-    T isa DataType && isempty(T.parameters) ? String(nameof(T)) : string(T)
+    Missing <: T && T isa Union ? string("Union{Missing, ", plaintypetext(Base.nonmissingtype(T)), "}") : plaintypetext(T)
+plaintypetext(@nospecialize(T))::String =
+    T === Int ? "Int" : T isa DataType && isempty(T.parameters) ? String(nameof(T)) : String(string(T))
 "A column's cell type, as a program writes it."
 celltypetext(c::Column)::String = typetext(eltype(c))
 

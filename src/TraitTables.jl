@@ -53,8 +53,31 @@ Base.getindex(t::Table, name::AbstractString) = TableCore.column(t, String(name)
 Base.propertynames(t::Table) = Tuple(Symbol.(TableCore.colnames(t)))
 Base.size(t::Table) = (TableCore.nrow(t), TableCore.ncol(t))
 Base.size(t::Table, d::Integer) = d <= 2 ? size(t)[d] : 1
+
+# --- a selection and a filter -------------------------------------------------------------------------
+#
+# The schema of the result is computed from the table's (`Schemas`). A signature cannot say that, so these two are not in
+# the checked module: like `t.conc`, they give the schema's type to what its code returns.
+
 "The columns named, in that order: `select(t, :group, :conc)`. The columns are shared, not copied."
-TableCore.select(t::Table, names::AbstractString...) = TableCore.select(t, Symbol.(names)...)
+Base.@constprop :aggressive function select(t::Table{S}, names::Symbol...) where {S}
+    R = Schemas.selected(S, names)                           # a name that is no column is refused here, or by `pick`
+    want = String[String(n) for n in names]
+    return Table{R}(want, TableCore.pick(TableCore.namesof(t), TableCore.columnsof(t), want))
+end
+select(t::Table, names::AbstractString...) = select(t, Symbol.(names)...)
+"""
+    dropmissing(t, :conc, …)
+    dropmissing(t)
+
+The rows of `t` that have a cell in each of the columns named (in every column, without names). The result's type
+says so: a column of `Union{Missing, Float64}` is one of `Float64` in it.
+"""
+Base.@constprop :aggressive function dropmissing(t::Table{S}, names::Symbol...) where {S}
+    R = Schemas.present(S, names)
+    which = isempty(names) ? collect(1:ncol(t)) : Int[TableCore.colindex(t, String(n)) for n in names]
+    return Table{R}(colnames(t), TableCore.takecomplete(TableCore.columnsof(t), which, nrow(t)))
+end
 
 "The table sorted by a column: `sortby(t, :hour)`."
 Base.@constprop :aggressive TableCore.sortby(t::Table{S}, name::Symbol) where {S} = TableCore.sortby(t, String(Schemas.named(S, name)))
