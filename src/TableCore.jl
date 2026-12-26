@@ -122,8 +122,15 @@ values(v::Vector)::Column = v
 "The cells `idx` of a column, each of them there, as a column of values."
 complete(c::Column, idx::Vector{Int})::Column = values(take(c, idx))
 "The column of the cells that are there; the column itself where its type says that all are."
-complete(c::Column)::Column =
-    firstmissing(c) == 0 && !(eltype(c) <: Option) ? c : values(eltype(c)[cell(c, i) for i in 1:nrows(c) if !ismissing(cell(c, i))])
+function complete(c::Column)::Column
+    n = count(i -> !ismissing(cell(c, i)), 1:nrows(c))
+    n == nrows(c) && !(eltype(c) <: Option) && return c
+    v, k = Vector{eltype(c)}(undef, n), 0
+    for i in 1:nrows(c)
+        ismissing(cell(c, i)) || (v[k += 1] = cell(c, i))
+    end
+    return values(v)
+end
 "The first row without a cell, 0 where there is none."
 function firstmissing(c::Column)::Int
     for i in 1:nrows(c)
