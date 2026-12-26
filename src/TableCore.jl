@@ -9,7 +9,7 @@
 #     schema is the access: a column by its name, a row, the table made of a loop's result.
 #   - Each column's code (summaries, row selection, sorting) is compiled per column type: a loop
 #     hands each column over as the wrapper `compiled_for(c)`, whose code is compiled for the column's
-#     type (traits §7.4, §7.6), in a session and in a closed build. `Column` erases nothing by default.
+#     type (traits §7.4, §7.6), in a session and in a closed build.
 # This is the storage proposed for DataFrames itself, `Vector{Column}` in place of
 # `Vector{AbstractVector}`.
 module TableCore
