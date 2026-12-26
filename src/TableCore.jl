@@ -144,7 +144,7 @@ function sortperm_col(c::Column)
     for i in eachindex(v)
         v[i] = cell(c, i)
     end
-    return sortperm(v)
+    return @assume sortperm(v)::Vector{Int}        # (cells are compared by `isless`, which a column does not state)
 end
 "The table sorted by column `name`."
 (sortby(t::Table{S}, name::String)::Table{S}) where {S} = rows(t, sortperm_col(compiled_for(column(t, name)))::Vector{Int})
