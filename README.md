@@ -4,7 +4,7 @@ A table shaped like a DataFrame, written with traits. A table holds named column
 
 ## The package
 
-- **`TableCore`** (`src/TableCore.jl`): the trait module, fully typed (`@enforce_fully_typed @trait_module check = bounds`).
+- **`TableCore`** (`src/TableCore.jl`): the trait module, fully typed (`@enforce_fully_typed @trait_module`).
   - `@trait Column{T}`: `nrows(c)::Int`, `cell(c, i)::T`, with `T = eltype(Self)`.
   - Members: every `Vector`, by the family `@implement Column{T} Vector{T} where {T}`. A user's column type joins by its own membership (the tests' `Fill`); a reader's columns join through a subtrait (TraitCSV's `CSVColumn <: Column`).
   - `Table{S}`: names and columns, `Vector{Column}`, each column kept as it was added, and the schema `S` in the type: a struct of one row's fields. `Table{Any}` states none. The loops do not see `S`.

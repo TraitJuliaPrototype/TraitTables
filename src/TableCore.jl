@@ -14,7 +14,7 @@
 # `Vector{AbstractVector}`.
 module TableCore
 using TraitWorld
-@enforce_fully_typed @trait_module check = bounds
+@enforce_fully_typed @trait_module
 export Column, nrows, cell, Table, emptytable, ncol, nrow, colnames, colindex, column, addcolumn!, columnsof,
        rows, head, sortby, floats, ColSummary, summarize, describe, cellstring, celltypetext, typetext, samename
 public pick, takecomplete              # the columns of a selection and of a filter: their tables are made where the schema is known (TraitTables)
