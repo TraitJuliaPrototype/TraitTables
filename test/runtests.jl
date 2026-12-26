@@ -31,10 +31,10 @@ TraitTables.cell(f::Fill, i::Int) = f.x
 end
 
 @testset "TraitTables: missing cells" begin
-    m = TraitTables.table("a" => Union{Missing,Float64}[1.0, missing, 3.0], "b" => Union{Missing,Int}[missing, missing, 2],
-                          "c" => Union{Missing,String}["x", missing, "x"], "d" => [missing, missing, missing])
+    m = TraitTables.table("a" => Option{Float64}[1.0, missing, 3.0], "b" => Option{Int}[missing, missing, 2],
+                          "c" => Option{String}["x", missing, "x"], "d" => [missing, missing, missing])
     d = describe(m)
-    @test d[1].numeric && d[1].mean == 2.0 && d[1].nmissing == 1 && d[1].eltype == "Union{Missing, Float64}"
+    @test d[1].numeric && d[1].mean == 2.0 && d[1].nmissing == 1 && d[1].eltype == "Option{Float64}"
     @test d[1].std ≈ sqrt(2.0) && d[1].sum == 4.0
     @test d[2].numeric && d[2].min == 2.0 && d[2].nmissing == 2 && isnan(d[2].std)
     @test !d[3].numeric && d[3].ndistinct == 1 && d[3].nmissing == 1
@@ -49,6 +49,14 @@ end
     @test numericnames(m) == ["a", "b"]
     @test occursin("missing 1", summary_text(m))
     @test floats(sortby(m, "a"), "a"; skipmissing = true) == [1.0, 3.0]
+    # plain code's vector becomes the column of one type of cell, and is given back as it was
+    p = TraitTables.table("a" => Union{Missing,Float64}[1.0, missing, 3.0], "x" => [1, 2, 3])
+    @test p.a isa Vector{Option{Float64}} && isequal(p.a, m.a) && p.a[1] == 1.0
+    addcolumn!(p, "b", Union{Missing,Int}[1, missing, 2])
+    @test p.b isa Vector{Option{Int}}
+    addcolumn!(p, "f", Fill(2.0, 3))
+    q = TraitTables.plaincolumns(p)
+    @test keys(q) == (:a, :x, :b, :f) && q.a isa Vector{Union{Missing,Float64}} && isequal(q.a, [1.0, missing, 3.0]) && q.x === p.x && q.f == [2.0, 2.0, 2.0]
 end
 
 # a column's code is compiled for the column's type: the table's loops hand each column over as the wrapper
@@ -73,20 +81,20 @@ end
 struct Visit
     group::String
     hour::Int
-    conc::Union{Missing, Float64}
+    conc::Option{Float64}
 end
 visits() = Table{Visit}(["group", "hour", "conc"],
-                        Column[["low", "high", "low", "mid"], [2, 1, 0, 3], Union{Missing, Float64}[0.5, missing, 1.5, 2.5]])
+                        Column[["low", "high", "low", "mid"], [2, 1, 0, 3], Option{Float64}[0.5, missing, 1.5, 2.5]])
 
 @testset "TraitTables: a schema types the columns and the rows" begin
     t = visits()
-    @test (@inferred (t -> t.conc)(t)) isa Vector{Union{Missing, Float64}}
+    @test (@inferred (t -> t.conc)(t)) isa Vector{Option{Float64}}
     @test (@inferred (t -> t[:hour])(t)) === t.hour && t["hour"] === t.hour
     @test (@inferred t[1]) === Visit("low", 2, 0.5) && t[end].group == "mid"
     @test eltype(t) === Visit && length(t) == 4 && [v.hour for v in t] == [2, 1, 0, 3] && first(t) === t[1]
     @test (@inferred (t -> sum(v.hour for v in t))(t)) == 6
     @test_throws "no column" t.dose
-    @test sprint(print, schema(t, :Visit)) == "struct Visit\n    group::String\n    hour::Int\n    conc::Union{Missing, Float64}\nend"
+    @test sprint(print, schema(t, :Visit)) == "struct Visit\n    group::String\n    hour::Int\n    conc::Option{Float64}\nend"
     @test startswith(sprint(show, MIME"text/plain"(), t), "4×3 Table{Visit}\n")
     @test describe(t)[3].nmissing == 1 && sprint(show, describe(t)[2]) == "hour: 4 of Int64, mean 1.5, std 1.291, min 0.0, max 3.0"
 end
@@ -107,7 +115,7 @@ end
     @test (@inferred (d -> d.conc)(d)) == [0.5, 1.5, 2.5] && d.conc isa Vector{Float64} && d.group == ["low", "low", "mid"]
     @test eltype(d) === @NamedTuple{group::String, hour::Int, conc::Float64}
     @test length(t) == 4 && ismissing(t.conc[2])                    # `t` is as it was
-    @test dropmissing(t).conc isa Vector{Float64} && dropmissing(t, :hour).conc isa Vector{Union{Missing, Float64}}
+    @test dropmissing(t).conc isa Vector{Float64} && dropmissing(t, :hour).conc isa Vector{Option{Float64}}
     @test_throws "no column" dropmissing(t, :dose)
     s = @inferred (t -> select(t, :conc, :hour))(t)
     @test colnames(s) == ["conc", "hour"] && s.hour === t.hour
@@ -119,7 +127,7 @@ end
     @test_throws "missing" t[t.conc .> 1, :]
     @test t[coalesce.(t.conc .> 1, false), :].hour == [0, 3]
     # a table without a schema has the same operations; its types are found when it runs
-    u = TraitTables.table("a" => Union{Missing, Int}[1, missing, 3], "b" => ["x", "y", "z"])
+    u = TraitTables.table("a" => Option{Int}[1, missing, 3], "b" => ["x", "y", "z"])
     @test dropmissing(u, :a).a == [1, 3] && u[u.b .== "y", :].b == ["y"] && u[1] == (a = 1, b = "x") && length(collect(u)) == 3
 end
 
@@ -133,7 +141,7 @@ end
     Core.eval(m, :(using TraitTables))
     set(n, t) = Core.eval(m, :($n = $t))
     names = ["group", "hour", "conc"]
-    one = Table(names, Column[["low", "high"], [2, 1], Union{Missing, Float64}[0.5, missing]])
+    one = Table(names, Column[["low", "high"], [2, 1], Option{Float64}[0.5, missing]])
     set(:t, one)
     s = prompt(m, "@schema Visit t")
     # the struct is the one `schema(t, :Visit)` prints
@@ -142,30 +150,30 @@ end
     @test fieldnames(m.Visit) == fieldnames(m.Pasted) == (:group, :hour, :conc) && fieldtypes(m.Visit) == fieldtypes(m.Pasted)
     @test String(first(methods(m.Visit)).file) == "REPL[1]"
     # stated, and defined again; the same once more is the same struct
-    prompt(m, "@schema Visit t hour::Union{Missing, Int}")
+    prompt(m, "@schema Visit t hour::Option{Int}")
     V = m.Visit
-    @test fieldtype(V, :hour) == Union{Missing, Int} && fieldtype(V, :group) == String
-    @test prompt(m, "@schema Visit t hour::Union{Missing, Int}; Visit") === V
+    @test fieldtype(V, :hour) == Option{Int} && fieldtype(V, :group) == String
+    @test prompt(m, "@schema Visit t hour::Option{Int}; Visit") === V
 
     # several tables: missing in one, a number of both kinds, text in one, a column of its own, no value
-    set(:u, Table(["hour", "conc", "group", "dose"], Column[[0.5], Union{Missing, Int}[missing], [3], [1.0]]))
+    set(:u, Table(["hour", "conc", "group", "dose"], Column[[0.5], Option{Int}[missing], [3], [1.0]]))
     set(:none, Table(names, Column[Int[], Int[], Int[]]))
     s = prompt(m, "@schema Both t u none")
-    @test fieldnames(m.Both) == (:group, :hour, :conc) && fieldtypes(m.Both) == (String, Float64, Union{Missing, Float64})
+    @test fieldnames(m.Both) == (:group, :hour, :conc) && fieldtypes(m.Both) == (String, Float64, Option{Float64})
     @test endswith(sprint(print, s), "end\n# not in every table, left out: dose")
 
     # a name that is no identifier, and one the parser writes in another way
     set(:odd, Table(["conc (\u00b5g/L)", "end"], Column[[1.5], [1]]))
     prompt(m, "@schema Odd odd")
     @test fieldnames(m.Odd) == (Symbol("conc (\u03bcg/L)"), :end)
-    prompt(m, "@schema Odd odd var\"conc (\u00b5g/L)\"::Union{Missing, Float64}")
-    @test fieldtype(m.Odd, 1) == Union{Missing, Float64}
+    prompt(m, "@schema Odd odd var\"conc (\u00b5g/L)\"::Option{Float64}")
+    @test fieldtype(m.Odd, 1) == Option{Float64}
 
     # each refusal names its case, and defines nothing
-    set(:gap, Table(["a", "b"], Column[[1], Union{Missing, Int}[missing]]))
+    set(:gap, Table(["a", "b"], Column[[1], Option{Int}[missing]]))
     @test contains(@refusal(prompt(m, "@schema S gap")), "no table here has a value in column b, so the file does not say its type. State it: `@schema S \u2026 b::T`")
     @test contains(@refusal(prompt(m, "@schema S none")), "column group, hour, conc")
-    @test fieldtypes(prompt(m, "@schema G gap b::Union{Missing, Float64}; G")) == (Int, Union{Missing, Float64})
+    @test fieldtypes(prompt(m, "@schema G gap b::Option{Float64}; G")) == (Int, Option{Float64})
     @test contains(@refusal(prompt(m, "@schema S t dose::Int")), "no column \"dose\"; the columns are group, hour, conc")
     set(:twice, Table(["a", "a"], Column[[1], [2]])); set(:unnamed, Table(["a", ""], Column[[1], [2]]))
     @test contains(@refusal(prompt(m, "@schema S twice")), "two columns are named \"a\"")
@@ -184,5 +192,5 @@ end
     @test contains(@refusal(Base.include(m, file)), "Write the struct in its place:\nstruct InFile\n    group::String") && !isdefined(m, :InFile)
     @test_throws Exception prompt(m, "f(t) = @schema InFunction t")
     # `schema(t)` says where a type is a guess
-    @test contains(sprint(print, schema(m.gap)), "b::Union{Missing, Int}    # no value in this table: a guess\n")
+    @test contains(sprint(print, schema(m.gap)), "b::Option{Int}    # no value in this table: a guess\n")
 end
