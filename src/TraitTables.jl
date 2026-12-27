@@ -18,9 +18,12 @@ include("Schemas.jl")
 include("TableCore.jl")
 using .TableCore
 export Table, Column, nrows, cell, ncol, nrow, colnames, column, addcolumn!, select, rows, head, sortby,
-       floats, ColSummary, describe, summary_text, numericnames, dropmissing, schema, @schema
+       floats, ColSummary, describe, summary_text, numericnames, dropmissing, schema, @schema, Option
 
-"A table from `name => vector` pairs (the vectors are kept, not copied)."
+"""
+A table from `name => vector` pairs. The vectors are kept, not copied; one of `Union{Missing, T}` cells becomes a column of
+`Option{T}` cells.
+"""
 function table(pairs::Pair...)
     t = TableCore.emptytable()
     for (name, v) in pairs
@@ -29,6 +32,21 @@ function table(pairs::Pair...)
     return t
 end
 TableCore.Table(pairs::Pair...) = table(pairs...)
+# the border: plain code's union of cells becomes the cells of one type that the table's code takes
+TableCore.addcolumn!(t::Table{Any}, name::String, v::Vector{>:Missing}) =
+    invoke(addcolumn!, Tuple{Table{Any}, String, Column}, t, name, _optional(v))
+_optional(v::Vector{T}) where {T} = T === Any || T === Missing ? v : convert(Vector{Option{Base.nonmissingtype(T)}}, v)
+"""
+    plaincolumns(t)
+
+The table's columns as plain Julia code takes them, by name: a column of `Option{T}` cells as a `Vector{Union{Missing, T}}`,
+any other as it is. `DataFrame(t)`, and every package that reads by Tables.jl, get these.
+"""
+plaincolumns(t::Table) = NamedTuple{propertynames(t)}(Tuple(Any[_plain(c) for c in TableCore.columnsof(t)]))
+_plain(c::AbstractVector) = c
+_plain(c::AbstractVector{Option{T}}) where {T} = Union{Missing,T}[coalesce(x, missing) for x in c]
+_plain(c::Column) = [cell(c, i) for i in 1:nrows(c)]           # a column type of a user's own
+public plaincolumns
 
 # --- columns by name ----------------------------------------------------------------------------------
 #
@@ -71,7 +89,7 @@ select(t::Table, names::AbstractString...) = select(t, Symbol.(names)...)
     dropmissing(t)
 
 The rows of `t` that have a cell in each of the columns named (in every column, without names). The result's type
-says so: a column of `Union{Missing, Float64}` is one of `Float64` in it.
+says so: a column of `Option{Float64}` is one of `Float64` in it.
 """
 Base.@constprop :aggressive function dropmissing(t::Table{S}, names::Symbol...) where {S}
     R = Schemas.present(S, names)
@@ -110,9 +128,9 @@ Base.getindex(t::Table, which::AbstractVector) = t[which, :]
 _rownumbers(which::AbstractVector{<:Integer}, n::Int) = Vector{Int}(which)
 _rownumbers(mask::AbstractVector{Bool}, n::Int) = length(mask) == n ? findall(mask) :
     throw(DimensionMismatch("a mask of $(length(mask)) values for a table of $n rows"))
-_rownumbers(mask::AbstractVector{Union{Missing,Bool}}, n::Int) = any(ismissing, mask) ?
+_rownumbers(mask::Union{AbstractVector{Option{Bool}}, AbstractVector{Union{Missing,Bool}}}, n::Int) = any(ismissing, mask) ?
     throw(ArgumentError("the mask has missing values: drop the rows first (dropmissing), or say what a missing value means (coalesce.(mask, false))")) :
-    _rownumbers(Vector{Bool}(mask), n)
+    _rownumbers(coalesce.(mask, false), n)
 
 Base.length(t::Table) = TableCore.nrow(t)
 Base.eltype(::Type{Table{S}}) where {S} = S
@@ -205,13 +223,12 @@ if Base.generating_output(true)
     head(select(t, "x", "s"), 2)
     floats(t, "x"); floats(t, "n")
     floats(t, colnames(t)[1])
-    m = table("a" => Union{Missing,Float64}[1.0, missing, 2.0], "b" => Union{Missing,Int}[missing, 1, 2],
-              "c" => Union{Missing,String}["x", missing, "y"])
+    m = table("a" => Option{Float64}[1.0, missing, 2.0], "b" => Option{Int}[missing, 1, 2], "c" => Option{String}["x", missing, "y"])
     summary_text(m)
     floats(m, "a"; skipmissing = true)
     numericnames(m)
     # the same through a schema: what is compiled for a column's type serves every schema
-    s = TableCore.Table{@NamedTuple{a::Union{Missing,Float64}, b::Union{Missing,Int}, c::Union{Missing,String}}}(TableCore.colnames(m), TableCore.columnsof(m))
+    s = TableCore.Table{@NamedTuple{a::Option{Float64}, b::Option{Int}, c::Option{String}}}(TableCore.colnames(m), TableCore.columnsof(m))
     sprint(show, MIME"text/plain"(), s)
     sprint(show, MIME"text/plain"(), schema(s))
     sprint(show, MIME"text/plain"(), _fitting(:Row, Any[t, m], Pair{Symbol,Any}[])[1])

@@ -114,16 +114,23 @@ end
 (rows(t::Table{S}, idx::Vector{Int})::Table{S}) where {S} = Table{S}(colnames(t), takerows(columnsof(t), idx))
 (head(t::Table{S}, n::Int)::Table{S}) where {S} = rows(t, collect(1:min(n, nrow(t))))
 
-"Cells `idx` of a column, none of them missing, as a new column whose cell type says so."
-takepresent(c::Column, idx::Vector{Int}) = (v = take(c, idx); ofcells(Base.nonmissingtype(eltype(v)), v))
-(ofcells(::Type{E}, v::Vector)::Vector{E}) where {E} = @assume convert(Vector{E}, v)::Vector{E}
+# A cell that may be missing is an `Option{T}`: `ismissing` asks, `value` takes out what is there.
+"What a cell that is not missing holds."
+value(x) = x isa Option ? x[] : x
+"A value that is a number, as a `Float64`."
+number(x)::Float64 = x isa Floatable ? Float64(x) : throw(ArgumentError("no number with a Float64"))
+"A column of `Option{T}` cells, each of them there, as a column of `T`; another as it is."
+(values(v::Vector{Option{T}})::Column) where {T} = T[x[] for x in v]
+values(v::Vector)::Column = v
 "Clears `keep` where the column's cell is missing."
 function markmissing!(keep::Vector{Bool}, c::Column)::Nothing
     for i in eachindex(keep)
-        cell(c, i) === missing && (keep[i] = false)
+        ismissing(cell(c, i)) && (keep[i] = false)
     end
     return nothing
 end
+"Adds the cells `idx` of a column, none of them missing, as a new column whose cell type says so."
+addpresent!(out::Vector{Column}, c::Column, idx::Vector{Int})::Nothing = (push!(out, values(take(c, idx))); nothing)
 "The columns without the rows where one of the columns `which` has a missing cell; those columns' new types say so."
 function takecomplete(cols::Vector{Column}, which::Vector{Int}, n::Int)::Vector{Column}
     keep = fill(true, n)
@@ -134,7 +141,7 @@ function takecomplete(cols::Vector{Column}, which::Vector{Int}, n::Int)::Vector{
     out = Column[]
     for k in eachindex(cols)
         c = compiled_for(cols[k])
-        push!(out, k in which ? takepresent(c, idx) : take(c, idx))
+        k in which ? addpresent!(out, c, idx) : push!(out, take(c, idx))
     end
     return out
 end
@@ -161,12 +168,12 @@ function floats(c::Column, skip::Bool)::Vector{Float64}
     sizehint!(v, n)
     for i in 1:n
         x = cell(c, i)
-        if x === missing
+        if ismissing(x)
             skip && continue
             throw(ArgumentError("cell $i is missing: pass skipmissing = true to leave missing cells out"))
         end
-        x isa Floatable || throw(ArgumentError("cell $i is no number with a Float64"))
-        push!(v, Float64(x))
+        value(x) isa Floatable || throw(ArgumentError("cell $i is no number with a Float64"))
+        push!(v, number(value(x)))
     end
     return v
 end
@@ -195,8 +202,8 @@ function numsummary(c::Column, name::String, n::Int, nmiss::Int, T::String)::Col
     lo, hi = Inf, -Inf
     for i in 1:n
         x = cell(c, i)
-        x isa Floatable || continue                    # (missing: the caller asked each cell)
-        v = Float64(x)
+        ismissing(x) && continue
+        v = number(value(x))                           # (each is one: the caller asked)
         s += v
         lo = min(lo, v)
         hi = max(hi, v)
@@ -206,8 +213,7 @@ function numsummary(c::Column, name::String, n::Int, nmiss::Int, T::String)::Col
     q = 0.0
     for i in 1:n
         x = cell(c, i)
-        x isa Floatable || continue
-        q += (Float64(x) - m)^2
+        ismissing(x) || (q += (number(value(x)) - m)^2)
     end
     return ColSummary(name, T, n, true, m, k > 1 ? sqrt(q / (k - 1)) : NaN, lo, hi, s, 0, nmiss)
 end
@@ -215,14 +221,14 @@ function othersummary(c::Column{E}, name::String, n::Int, nmiss::Int, T::String)
     seen = Set{E}()                    # typed by the column's cells: nothing here is known only at run time
     for i in 1:n
         x = cell(c, i)
-        x === missing || push!(seen, x)
+        ismissing(x) || push!(seen, x)
     end
     return ColSummary(name, T, n, false, NaN, NaN, NaN, NaN, NaN, length(seen), nmiss)
 end
 
 """
 A column's summary, compiled per column type (`describe` hands it the wrapper). The cell type is named from
-the cells: the first cell's type, as `Union{Missing, …}` when some cells are missing.
+the cells: the first cell's type, as `Option{…}` when some cells are missing.
 """
 function summarize(c::Column, name::String)::ColSummary
     n = nrows(c)
@@ -232,16 +238,16 @@ function summarize(c::Column, name::String)::ColSummary
     numeric = true                                     # each cell there is has a `Float64`: a mixed column is no column of numbers
     for i in 1:n
         x = cell(c, i)
-        if x === missing
+        if ismissing(x)
             nmiss += 1
         else
             first == 0 && (first = i)
-            numeric &= x isa Floatable
+            numeric &= value(x) isa Floatable
         end
     end
     first == 0 && return ColSummary(name, "Missing", n, false, NaN, NaN, NaN, NaN, NaN, 0, nmiss)
-    x = cell(c, first)
-    T = nmiss > 0 ? "Union{Missing, " * string(typeof(x)) * "}" : string(typeof(x))
+    x = value(cell(c, first))
+    T = nmiss > 0 ? "Option{" * string(typeof(x)) * "}" : string(typeof(x))
     return numeric ? numsummary(c, name, n, nmiss, T) : othersummary(c, name, n, nmiss, T)
 end
 
@@ -257,10 +263,10 @@ end
 
 "A type as a program writes it: `Int` for `Int64`."
 function typetext(@nospecialize(T::Type))::String
-    gaps = T isa Union && Missing <: T
-    S = gaps ? Base.nonmissingtype(T) : T
+    gaps = T isa DataType && T <: Option
+    S = gaps ? T.parameters[1] : T
     text = S === Int ? "Int" : S isa DataType && isempty(S.parameters) ? String(nameof(S)) : String(string(S))
-    return gaps ? string("Union{Missing, ", text, "}") : text
+    return gaps ? string("Option{", text, "}") : text
 end
 "A column's cell type, as a program writes it."
 celltypetext(c::Column)::String = typetext(eltype(c))

@@ -17,11 +17,11 @@ The struct a table's columns ask for, to paste into the program:
     struct Visit
         group::String
         hour::Int
-        conc::Union{Missing, Float64}
+        conc::Option{Float64}
     end
 
 The types are those of the cells there are. Before the program reads other files, check each: where a cell may be
-missing in another file, write `Union{Missing, T}`. At the prompt, [`@schema`](@ref) defines the struct.
+missing in another file, write `Option{T}`. At the prompt, [`@schema`](@ref) defines the struct.
 """
 schema(t::Table, name::Union{Symbol,AbstractString} = :Row) =
     Schema(String(name), TableCore.colnames(t), String[TableCore.celltypetext(c)::String for c in TableCore.columnsof(t)],
@@ -41,11 +41,11 @@ end
 Base.print(io::IO, s::Schema) = show(io, MIME"text/plain"(), s)
 
 # whether the cells of a column say nothing of its type: there are none, or all are missing
-_valueless(::Type{Table{S}}, c::Column) where {S} = S === Any && all(i -> cell(c, i) === missing, 1:nrows(c))
+_valueless(::Type{Table{S}}, c::Column) where {S} = S === Any && all(i -> ismissing(cell(c, i)), 1:nrows(c))
 
 """
     @schema Visit t
-    @schema Visit t hour::Union{Missing, Int}
+    @schema Visit t hour::Option{Int}
     @schema Visit t1 t2 t3
 
 At the prompt: defines the struct `Visit` from the table `t`, read to look at it, and shows it. Then
@@ -57,12 +57,12 @@ At the prompt: defines the struct `Visit` from the table `t`, read to look at it
     struct Visit
         group::String
         hour::Int
-        conc::Union{Missing, Float64}
+        conc::Option{Float64}
     end
 
 - **A field stated beside the tables is as stated.** One table shows no more than its own cells: where a cell may be missing
-  in another file, state `Union{Missing, T}`.
-- **Several tables give the schema that fits all:** the columns all have, `Union{Missing, T}` where one has a missing cell,
+  in another file, state `Option{T}`.
+- **Several tables give the schema that fits all:** the columns all have, `Option{T}` where one has a missing cell,
   `Float64` where one has it and another `Int`, `String` where one has text and another numbers.
 - **A column without any value** says nothing of its type: it is to be stated.
 - **Used again,** it defines the struct again, as at the prompt a struct typed again is; read the file again with it.
@@ -159,11 +159,12 @@ function _fitting(name::Symbol, tables::Vector{Any}, stated::Vector{Pair{Symbol,
 end
 # the type that holds the cells of two columns of one name; of a column without a value only whether a cell is missing counts
 function _fits(name::String, @nospecialize(A), anone::Bool, @nospecialize(B), bnone::Bool, stated::Vector{Pair{Symbol,Any}})
-    a, b = Base.nonmissingtype(A), Base.nonmissingtype(B)
+    a, b = Schemas.valuetype(A), Schemas.valuetype(B)
     T = a === b || bnone ? a : anone ? b :
         a in (Int, Float64) && b in (Int, Float64) ? Float64 :
         (a === String && b <: Number) || (b === String && a <: Number) ? String :
         any(p -> TableCore.asparsed(String(p.first)) == name, stated) ? a :
         throw(ArgumentError("column $name is $(TableCore.typetext(a)) in one table and $(TableCore.typetext(b)) in another: state the field's type, `$(_fieldname(name))::T`"))
-    return Missing <: A || Missing <: B ? Union{Missing,T} : T
+    # (`Missing`: a column of nothing else, from a table made by hand)
+    return T !== Missing && any(C -> C <: Union{Option,Missing}, (A, B)) ? Option{T} : T
 end

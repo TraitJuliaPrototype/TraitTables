@@ -5,6 +5,10 @@
 # in the code, the result's type is known in a session and in a build. A plain module: no trait occurs here, and
 # they compute with types whose own types are not known, which code of a trait module leaves to run time.
 module Schemas
+using TraitWorld: Option
+
+"The type of a value that is there, in a column whose cells are of type `T`."
+Base.@assume_effects :foldable valuetype(@nospecialize(T::Type)) = T isa DataType && T <: Option ? T.parameters[1]::Type : T
 
 """
 The error of a name that is no column of the schema `S`. Its text is known where the name is, so what checks a program says it
@@ -41,7 +45,7 @@ Base.@assume_effects :foldable function present(::Type{S}, names::Tuple{Vararg{S
     changed = false
     for n in fieldnames(S)
         T = fieldtype(S, n)
-        P = isempty(names) || n in names ? Base.nonmissingtype(T) : T
+        P = isempty(names) || n in names ? valuetype(T) : T
         changed |= P !== T
         push!(Ts, P)
     end
